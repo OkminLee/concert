@@ -984,6 +984,7 @@ input:focus { outline: 2px solid var(--amber); border-color: transparent; }
 .detail-top {
   display: flex;
   align-items: center;
+  flex-wrap: wrap; /* 좁은 화면: 버튼이 많으면 메타 줄을 다음 줄로 — 버튼 글자 쪼개짐 방지 */
   justify-content: space-between;
   gap: 10px;
   margin: 2px 16px 0;
@@ -992,7 +993,8 @@ input:focus { outline: 2px solid var(--amber); border-color: transparent; }
 }
 .detail-top a { color: var(--amber); text-decoration: none; font-size: 13px; }
 .detail-top a:hover { text-decoration: underline; }
-.detail-meta { display: inline-flex; align-items: center; gap: 4px; }
+.detail-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.detail-meta > * { white-space: nowrap; }
 .detail-foot { font-size: 12px; color: var(--ink-dim); margin-right: 4px; }
 .song-detail .song-body { margin: 0 16px 14px; }
 .icon-btn {

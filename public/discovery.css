@@ -45,6 +45,8 @@ main { max-width:1600px; padding:18px 24px 60px; }
 .stage-full .status-dot { border-color:#9286dc; background:#9286dc; }
 .stage-unset { grid-column:1/-1; }
 .stage-unset .status-dot { border-style:dotted; }
+.stage-archived { grid-column:1/-1; }
+.stage-archived .status-dot { border-color:#5c5c66; background:#5c5c66; }
 .song { border:0; border-bottom:1px solid #2a2a31; border-radius:0; background:none; margin:0; }
 .row-head { padding:11px 8px; gap:12px; min-height:64px; }
 .row-head:hover { background:#1d1d23; }

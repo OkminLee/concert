@@ -169,6 +169,29 @@ app.patch('/api/songs/:id', (req, res) => {
   res.json(song);
 });
 
+// ---- 곡 아카이브 (기본 보드·목록에서 숨김, 신청·댓글은 그대로 보존) ----
+app.post('/api/songs/:id/archive', (req, res) => {
+  const song = findSong(req, res);
+  if (!song) return;
+  const who = canonicalMember(req.body?.name);
+  if (who.error) return res.status(400).json({ error: who.error });
+  if (song.archivedAt) return res.status(409).json({ error: '이미 아카이브된 곡이에요' });
+  song.archivedAt = new Date().toISOString();
+  song.archivedBy = who.name;
+  save();
+  res.json(song);
+});
+
+app.delete('/api/songs/:id/archive', (req, res) => {
+  const song = findSong(req, res);
+  if (!song) return;
+  if (!song.archivedAt) return res.status(409).json({ error: '아카이브된 곡이 아니에요' });
+  delete song.archivedAt;
+  delete song.archivedBy;
+  save();
+  res.json(song);
+});
+
 // ---- 곡 삭제 ----
 app.delete('/api/songs/:id', (req, res) => {
   const song = findSong(req, res);
@@ -564,7 +587,7 @@ const MCP_TOOLS = [
   {
     name: 'list_songs',
     description:
-      '합주 신청곡 전체 목록과 세션별(vocal·guitar·bass·drum·keyboard) 신청 현황을 조회한다. 곡의 song_id는 여기서 얻는다.',
+      '합주 신청곡 전체 목록과 세션별(vocal·guitar·bass·drum·keyboard) 신청 현황을 조회한다. 곡의 song_id는 여기서 얻는다. archived=true인 곡은 더 이상 연습하지 않아 아카이브된 곡이다.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -640,6 +663,7 @@ function songSummary(s) {
     commentCount: (s.comments || []).length,
     createdBy: s.createdBy,
     createdAt: s.createdAt,
+    archived: !!s.archivedAt,
   };
 }
 

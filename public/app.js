@@ -34,12 +34,14 @@ const ICONS = {
   bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>',
   cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
   pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.1-7-11a7 7 0 0 1 14 0c0 5.9-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+  archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-8-8 18-2.5-7.5L3 11Z"/></svg>',
 };
 
 const expanded = new Set(); // 펼쳐진 곡 id — 재렌더에도 유지
 let filter = 'all'; // 단일 상태 필터: all | open | start | growing | near | full | unset
 let mineOnly = false; // '내 곡' 토글 — 상태 필터와 독립 조합
+let archiveView = false; // true면 아카이브된 곡만, false면 아카이브 안 된 곡만
 let query = '';
 let roleFilter = '';
 const statusOptions = [{id:'all',label:'전체'}, {id:'open',label:'모집중 전체'}, ...Discovery.stages];
@@ -282,7 +284,7 @@ function revealAddedSong() {
 }
 $('#workspace-status').addEventListener('click', e => {
   if (!e.target.closest('#show-added-song')) return;
-  filter = 'all'; roleFilter = ''; mineOnly = false; query = '';
+  filter = 'all'; roleFilter = ''; mineOnly = false; query = ''; archiveView = false;
   $('#role-filter').value = ''; $('#search').value = '';
   render(); e.target.remove(); revealAddedSong();
 });
@@ -887,7 +889,8 @@ schedEl.addEventListener('submit', async (e) => {
 $('#filters').addEventListener('click', (e) => {
   const btn = e.target.closest('.filter');
   if (!btn) return;
-  mineOnly = !mineOnly;
+  if (btn.dataset.filter === 'archive') archiveView = !archiveView;
+  else mineOnly = !mineOnly;
   render();
 });
 $('#search').addEventListener('input', (e) => {
@@ -1033,10 +1036,13 @@ function songCard(song, idx) {
       <div class="song-detail">
         <div class="song-detail-inner">
           <div class="detail-top">
-            <span class="detail-foot">${song.artist ? `${esc(song.artist)} · ` : ''}제안 ${esc(song.createdBy)}</span>
+            <span class="detail-foot">${song.artist ? `${esc(song.artist)} · ` : ''}제안 ${esc(song.createdBy)}${song.archivedAt ? ` · 아카이브 ${esc(song.archivedBy || '')}` : ''}</span>
             <span class="detail-meta">
               ${song.link ? `<a href="${esc(song.link)}" target="_blank" rel="noopener">곡 듣기 ↗</a>` : ''}
               <button type="button" class="icon-btn" data-act="share" title="곡 카드 공유" aria-label="곡 카드 공유">${ICONS.send} 공유</button>
+              ${song.archivedAt
+                ? `<button type="button" class="icon-btn" data-act="unarchive" title="아카이브에서 되돌리기">${ICONS.archive} 되돌리기</button>`
+                : `<button type="button" class="icon-btn" data-act="archive" title="아카이브로 옮기기">${ICONS.archive} 아카이브</button>`}
               <button type="button" class="icon-btn" data-act="edit" title="수정">${ICONS.pencil}</button>
               <button type="button" class="icon-btn" data-act="delete" title="삭제">${ICONS.trash}</button>
             </span>
@@ -1058,6 +1064,7 @@ function songCard(song, idx) {
 }
 
 function matchesFilter(song, state = filter, mine = mineOnly) {
+  if (!!song.archivedAt !== archiveView) return false;
   if (roleFilter && song.slots[roleFilter] <= song.members[roleFilter].length) return false;
   if (!inCategory(song, state)) return false;
   if (mine && !isMine(song)) return false;
@@ -1075,9 +1082,14 @@ function filterCounts() {
   $('.cnt', mine).textContent = songs.filter(s => matchesFilter(s, filter, true)).length;
   mine.classList.toggle('on', mineOnly);
   mine.setAttribute('aria-pressed', mineOnly);
+  const archive = $('#filters .archive');
+  $('.cnt', archive).textContent = songs.filter(s => s.archivedAt).length;
+  archive.classList.toggle('on', archiveView);
+  archive.setAttribute('aria-pressed', archiveView);
   $('#state-filter').innerHTML = statusOptions.map(st => '<option value="' + st.id + '">' + esc(st.label) + ' · ' + songs.filter(s => matchesFilter(s, st.id)).length + '</option>').join('');
   $('#state-filter').value = filter;
   const active = [];
+  if (archiveView) active.push(['archive', '아카이브']);
   if (filter !== 'all') active.push(['state', statusOptions.find(s => s.id === filter).label]);
   if (roleFilter) active.push(['role', SESSION_META[roleFilter].label + ' 빈자리']);
   if (mineOnly) active.push(['mine', '내 참여']);
@@ -1085,6 +1097,10 @@ function filterCounts() {
   $('#active-filters').hidden = !active.length;
   $('#active-filters').innerHTML = active.map(([key,label]) => '<button type="button" data-clear="' + key + '" aria-label="' + esc(label) + ' 해제">' + esc(label) + ' ×</button>').join('');
 }
+
+// 아카이브된 곡은 모집 단계와 상관없이 한 묶음
+const songGroups = [...Discovery.stages, { id: 'archived', label: '아카이브', hint: '더 이상 연습하지 않는 곡' }];
+const groupOf = (song) => song.archivedAt ? 'archived' : Discovery.state(song).id;
 
 // keyed diff 렌더 — 바뀐 카드만 DOM 교체 (이미지 재로드·애니메이션 재생 방지)
 const cardCache = new Map(); // song.id -> 마지막 렌더 HTML
@@ -1101,13 +1117,13 @@ function render() {
     songSort === 'latest' ? Date.parse(b.s.createdAt) - Date.parse(a.s.createdAt) :
     (a.s[songSort] || '').localeCompare(b.s[songSort] || '', 'ko'));
   filterCounts();
-  $('#song-count').textContent = '— ' + visible.length + '/' + songs.length + '곡';
+  $('#song-count').textContent = '— ' + visible.length + '/' + songs.filter(s => !!s.archivedAt === archiveView).length + '곡';
   container.classList.toggle('board-layout', boardLayout);
   $('#layout-toggle').textContent = boardLayout ? '목록 보기' : '보드 보기';
   $('#song-sort').value = songSort;
 
   if (!container.querySelector('.song-group')) {
-    container.innerHTML = Discovery.stages.map(st => '<section class="song-group stage-' + st.id + '" data-group="' + st.id + '"><h3><i class="status-dot"></i>' + esc(st.label) + ' <span class="group-count"></span><small>' + esc(st.hint) + '</small></h3><div class="group-items"></div></section>').join('') +
+    container.innerHTML = songGroups.map(st => '<section class="song-group stage-' + st.id + '" data-group="' + st.id + '"><h3><i class="status-dot"></i>' + esc(st.label) + ' <span class="group-count"></span><small>' + esc(st.hint) + '</small></h3><div class="group-items"></div></section>').join('') +
       '<div class="empty" hidden><span class="empty-message">조건에 맞는 곡이 없어요</span><br><button type="button" class="ghost" id="clear-filter">필터 초기화</button></div>';
   }
   const seen = new Set(), anchors = new Map();
@@ -1129,7 +1145,7 @@ function render() {
       if (el.parentElement !== $('#song-dialog-body')) $('#song-dialog-body').append(el);
       continue;
     }
-    const group = Discovery.state(s).id;
+    const group = groupOf(s);
     const parent = container.querySelector('[data-group="' + group + '"] .group-items');
     const anchor = anchors.get(group);
     if (anchor) { if (anchor.nextElementSibling !== el) anchor.after(el); }
@@ -1140,14 +1156,14 @@ function render() {
     if (expanded.has(el.dataset.id)) { expanded.delete(el.dataset.id); $('#song-dialog').close(); }
     cardCache.delete(el.dataset.id); el.remove();
   }
-  for (const st of Discovery.stages) {
+  for (const st of songGroups) {
     const group = container.querySelector('[data-group="' + st.id + '"]');
-    const count = visible.filter(({s}) => Discovery.state(s).id === st.id).length;
+    const count = visible.filter(({s}) => groupOf(s) === st.id).length;
     group.hidden = !count;
     $('.group-count', group).textContent = count;
   }
   $('.empty', container).hidden = !!visible.length;
-  $('.empty-message', container).textContent = songs.length ? '조건에 맞는 곡이 없어요' : '아직 등록된 곡이 없어요';
+  $('.empty-message', container).textContent = archiveView && !songs.some(s => s.archivedAt) ? '아카이브된 곡이 없어요' : songs.length ? '조건에 맞는 곡이 없어요' : '아직 등록된 곡이 없어요';
   if (editingComment) {
     const input = $('.song[data-id="' + editingComment.id + '"] .comment-form input');
     if (input && input !== document.activeElement) {
@@ -1172,6 +1188,7 @@ function openSharedSong() {
   sharedSongHandled = true;
   if (!songs.some(s => s.id === id)) { alert('공유된 곡을 찾을 수 없어요. 삭제된 곡일 수 있어요.'); return; }
   filter='all';roleFilter='';mineOnly=false;query='';
+  archiveView=!!songs.find(s=>s.id===id).archivedAt;
   $('#role-filter').value='';$('#search').value='';
   render();
   [...document.querySelectorAll('.song')].find(el=>el.dataset.id===id)?.querySelector('[data-act="toggle"]').click();
@@ -1280,6 +1297,14 @@ $('#song-workspace').addEventListener('click', async (e) => {
         );
         break;
       }
+      case 'archive':
+      case 'unarchive': {
+        const archiving = btn.dataset.act === 'archive';
+        updateCard(await api(`/api/songs/${id}/archive`, archiving ? 'POST' : 'DELETE', archiving ? { name: me } : undefined));
+        $('#workspace-status').hidden = false;
+        $('#workspace-status').textContent = '‘' + song.title + '’ ' + (archiving ? '아카이브로 옮겼어요.' : '목록으로 되돌렸어요.');
+        break;
+      }
       case 'delete':
         if (!confirm(`"${song.title}" 곡을 지우시겠어요?`)) return;
         await api(`/api/songs/${id}`, 'DELETE');
@@ -1323,6 +1348,7 @@ $('#active-filters').addEventListener('click', e => {
   if (key === 'state') filter = 'all';
   if (key === 'role') { roleFilter = ''; $('#role-filter').value = ''; }
   if (key === 'mine') mineOnly = false;
+  if (key === 'archive') archiveView = false;
   if (key === 'query') { query = ''; $('#search').value = ''; }
   render();
   $('#search').focus({preventScroll:true});
