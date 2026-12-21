@@ -48,7 +48,35 @@ app.use(
 );
 
 // ---- 입장 인증코드: 밴드 공용 코드 1개, 기기당 1회 입력 ----
-const ACCESS_CODE = (process.env.ACCESS_CODE || 'yb2026').trim();
+// 기본값 없음 — 공개 레포에 적힌 옛 기본값으로 돌던 사고(2026-12-21). env 또는 키체인(concert-access-code)에서만.
+function loadAccessCode() {
+  if (process.env.ACCESS_CODE?.trim()) return process.env.ACCESS_CODE.trim();
+  try {
+    return require('child_process')
+      .execFileSync('/usr/bin/security', ['find-generic-password', '-s', 'concert-access-code', '-w'], { encoding: 'utf8' })
+      .trim();
+  } catch {
+    return '';
+  }
+}
+const ACCESS_CODE = loadAccessCode();
+if (!ACCESS_CODE) {
+  console.error('ACCESS_CODE 없음 — env ACCESS_CODE 또는 키체인 concert-access-code 필요');
+  process.exit(1);
+}
+
+// 헤더 코드 실패도 IP당 분당 10회까지 — /api/auth 제한을 헤더로 우회해 대입하지 못하게
+const headerFails = new Map();
+function headerFailLimited(req) {
+  const ip = req.get('cf-connecting-ip') || req.ip;
+  const now = Date.now();
+  if (headerFails.size > 1000) for (const [k, r] of headerFails) if (now > r.resetAt) headerFails.delete(k);
+  const rec = headerFails.get(ip) || { count: 0, resetAt: now + 60_000 };
+  if (now > rec.resetAt) { rec.count = 0; rec.resetAt = now + 60_000; }
+  rec.count += 1;
+  headerFails.set(ip, rec);
+  return rec.count > 10;
+}
 
 function codeMatches(input) {
   if (typeof input !== 'string') return false;
@@ -90,6 +118,7 @@ app.use('/api', (req, res, next) => {
     // 인코딩 깨진 헤더는 그대로 비교 → 아래에서 401
   }
   if (codeMatches(header)) return next();
+  if (headerFailLimited(req)) return res.status(429).json({ error: '시도가 너무 많아요. 1분 뒤 다시 해주세요' });
   res.status(401).json({ error: '인증이 필요해요' });
 });
 
@@ -760,7 +789,10 @@ app.post('/mcp', (req, res) => {
   } catch {
     // 인코딩 깨진 헤더는 그대로 비교 → 아래에서 401
   }
-  if (!codeMatches(header)) return res.status(401).json({ error: '인증이 필요해요' });
+  if (!codeMatches(header)) {
+    if (headerFailLimited(req)) return res.status(429).json({ error: '시도가 너무 많아요. 1분 뒤 다시 해주세요' });
+    return res.status(401).json({ error: '인증이 필요해요' });
+  }
   const msg = req.body;
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string')
     return res
