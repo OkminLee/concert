@@ -38,6 +38,7 @@ function save() {
 }
 
 const app = express();
+app.disable('x-powered-by');
 app.use(express.json());
 // no-cache: 매 요청 ETag 재검증(변경 없으면 304) — 배포 직후 구버전 JS가 휴리스틱 캐시로 남는 것 방지
 app.use(
@@ -794,6 +795,13 @@ app.post('/mcp', (req, res) => {
   res.json({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found' } });
 });
 
-app.listen(PORT, () => {
+// 오류는 일반 문구만 — 기본 처리기는 스택·폴더 경로를 그대로 내보낸다(2026-12-21 nuclei).
+app.use((err, req, res, next) => {
+  const status = err.status || err.statusCode || 500;
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: status < 500 ? '요청을 읽을 수 없어요' : '서버 오류예요' });
+});
+
+app.listen(PORT, '127.0.0.1', () => {
   console.log(`🎸 concert running on http://localhost:${PORT}`);
 });
