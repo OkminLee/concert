@@ -128,6 +128,12 @@ function cleanLink(link) {
   return /^https?:\/\//i.test(l) ? l : '';
 }
 
+// 빠진 링크(undefined)와 빈 문자열은 정상 입력 — 빈 문자열은 링크 삭제
+const BAD_LINK = '곡 링크는 http(s) 주소여야 해요';
+function isBadLink(link) {
+  return link !== undefined && (typeof link !== 'string' || (link.trim() !== '' && !cleanLink(link)));
+}
+
 function findSong(req, res) {
   const song = db.songs.find((s) => s.id === req.params.id);
   if (!song) res.status(404).json({ error: '곡을 찾을 수 없어요' });
@@ -159,8 +165,7 @@ function createSong({ title, artist, link, slots, nickname }) {
   if (typeof nickname !== 'string' || !nickname.trim()) return {status:400,error:'닉네임이 필요해요'};
   if (typeof title !== 'string' || !title.trim()) return {status:400,error:'곡 이름이 필요해요'};
   if (artist !== undefined && typeof artist !== 'string') return {status:400,error:'뮤지션은 문자열이어야 해요'};
-  if (link !== undefined && (typeof link !== 'string' || (link.trim() && !cleanLink(link))))
-    return {status:400,error:'곡 링크는 http(s) 주소여야 해요'};
+  if (isBadLink(link)) return {status:400,error:BAD_LINK};
   const key = linkKey(cleanLink(link));
   if (key && db.songs.some(s => linkKey(s.link) === key))
     return {status:409,error:'이미 등록된 곡 링크예요. 기존 곡에서 참여해주세요.'};
@@ -187,6 +192,7 @@ app.patch('/api/songs/:id', (req, res) => {
   const { title, artist, link, slots, createdBy } = req.body || {};
   const proposer = createdBy === undefined ? null : canonicalMember(createdBy);
   if (proposer?.error) return res.status(400).json({ error: proposer.error });
+  if (isBadLink(link)) return res.status(400).json({ error: BAD_LINK });
   if (title !== undefined) {
     if (!title.trim()) return res.status(400).json({ error: '곡 이름은 비울 수 없어요' });
     song.title = title.trim();
